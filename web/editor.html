@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>CarbDesk · 内部编辑台</title>
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/editor.js" defer></script>
+</head>
+<body>
+  <div class="strap"><div class="wrap"><span>FORWAID　/　内部编辑台</span><span>本地工作区 · 未连接发布渠道</span></div></div>
+  <div class="wrap">
+    <header>
+      <span class="logo">CarbDesk</span>
+      <div class="actions">
+        <a href="/research" class="textlink">1RWA 研究台</a>
+        <button id="reload" class="ghost">刷新工作区</button>
+        <button id="new" disabled>新建文章</button>
+      </div>
+    </header>
+    <main>
+      <noscript>请允许浏览器运行本地脚本。</noscript>
+      <section class="seg">
+        <div class="cap">01　/　选稿与修订</div>
+        <h1>编辑与复核</h1>
+        <p class="intro">保存后在本机复核来源，生成多渠道草稿。不会发帖、发送邮件、改变项目阶段或计入资产规模。</p>
+      </section>
+      <label>切换稿件<select id="picker" disabled><option>正在读取工作区…</option></select></label>
+      <details>
+        <summary>导入 JSON 原稿</summary>
+        <p class="hint">仅接受本地采集器生成的单篇新稿，最大 128 KB。导入后请检查来源与使用范围，再手动保存。若编号已存在，请到对应稿件中修订。</p>
+        <label>选择文件<input type="file" id="import" accept=".json,application/json" disabled></label>
+      </details>
+      <p id="notice" class="note" role="status" aria-live="polite">正在连接本地服务…</p>
+      <div class="grid">
+        <section>
+          <div class="titleline"><h2>文章原稿</h2><span id="version"></span></div>
+          <div id="fields" hidden>
+            <div class="fields">
+              <label>文章编号<input id="article" autocomplete="off" placeholder="CD-001" maxlength="70" required></label>
+              <label>文章分类<select id="category">
+                <option>深度解读</option><option>数据图解</option><option>项目观察</option>
+              </select></label>
+            </div>
+            <label>标题<input id="title" maxlength="180" required></label>
+            <label>摘要<textarea id="summary" rows="3" maxlength="500" required></textarea></label>
+            <label>正文<textarea id="body" rows="9" maxlength="16000" required></textarea></label>
+            <label>来源清单<select id="sourceList"></select></label>
+            <label>原始来源<input id="source" type="url" placeholder="https://" autocomplete="off" required></label>
+            <label>数据年份或来源日期<input id="sourceDate" type="text" inputmode="text"
+              pattern="[0-9]{4}(-[0-9]{2}-[0-9]{2})?" maxlength="10"
+              title="输入 YYYY 或 YYYY-MM-DD" placeholder="YYYY 或 YYYY-MM-DD，留空采用来源库日期"></label>
+            <p id="sourceInfo" class="hint"></p>
+            <div class="space">
+              <label>资料使用范围<select id="rights">
+                <option value="review">待查证</option>
+                <option value="private">仅限内部</option>
+                <option value="allowed">允许本地演练</option>
+              </select></label>
+              <label>关联项目<select id="asset"></select></label>
+              <p class="hint" id="stage"></p>
+            </div>
+            <div class="actions">
+              <button id="save">保存草稿</button>
+              <button id="undo" class="ghost">放弃本次修改</button>
+            </div>
+            <p class="hint">修改原稿后，旧预览自动清空。每次保存新版本都需要重新复核。切勿录入个人资料、合同原件和账户凭证。</p>
+          </div>
+        </section>
+        <section class="split" aria-labelledby="reviewTitle">
+          <div class="cap">02　/　核对来源</div>
+          <h2 id="reviewTitle">本地复核</h2>
+          <p id="gate" class="note"></p>
+          <label><input type="checkbox" id="consent" disabled> 已核对本版原稿、出处、使用范围及项目关联</label>
+          <div class="actions">
+            <button id="review" disabled>确认复核</button>
+            <button id="revoke" class="ghost" disabled>撤销授权</button>
+          </div>
+          <div id="revokePanel" hidden>
+            <p class="error">撤销后将锁定对应稿件的输出。已下载的本地副本需另行处理。</p>
+            <div class="actions"><button id="confirm">确认撤销</button><button id="cancel" class="ghost">取消撤销</button></div>
+          </div>
+          <div class="cap space">03　/　生成待审稿</div>
+          <h2>发布引擎</h2>
+          <p class="hint">带项目编号的稿件会同时送到本地 1RWA 待审箱。普通行业报道无需挂接项目。</p>
+          <div class="actions"><button id="generate" disabled>生成待审稿</button></div>
+          <p id="result" role="status" aria-live="polite" class="hint"></p>
+          <div class="tabrail" id="tabs" aria-label="预览渠道">
+            <button data-out="site" aria-pressed="true">官网</button>
+            <button data-out="community" aria-pressed="false" class="ghost">社群</button>
+            <button data-out="weekly" aria-pressed="false" class="ghost">周报</button>
+            <button data-out="video" aria-pressed="false" class="ghost">视频口播</button>
+            <button data-out="rwa" aria-pressed="false" class="ghost">1RWA</button>
+          </div>
+          <div id="output" class="snapshot" aria-live="polite">暂无草稿</div>
+          <div class="actions">
+            <button id="download" disabled>下载 JSON 草稿包 ↓</button>
+            <button id="preview" class="ghost" disabled>加入本地读者预览</button>
+          </div>
+          <p class="hint">仅影响本机预览，原稿、历史版本及内部操作记录均不对外发送。</p>
+          <p><a id="openPreview" hidden target="_blank" rel="noopener noreferrer" class="textlink">打开本机读者预览 ↗</a></p>
+          <div class="space">
+            <button id="history" class="ghost" disabled>查看版本记录</button>
+            <div id="revisions"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <footer>CarbDesk 内部工具　/　服务端按来源和稿件版本独立核查权限。生成及复核均不构成发布授权。</footer>
+  </div>
+</body>
+</html>

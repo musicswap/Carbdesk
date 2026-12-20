@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>1RWA · 内部研究台</title>
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/research.js" defer></script>
+</head>
+<body>
+  <div class="strap"><div class="wrap"><span>FORWAID　/　内部研究台</span><span>本地工作区 · 不对外发布</span></div></div>
+  <div class="wrap">
+    <header>
+      <span class="logo">1RWA</span>
+      <div class="actions">
+        <a href="/editor" class="textlink">CarbDesk 编辑台</a>
+        <button id="reload" class="ghost">刷新工作区</button>
+        <button id="carbon" class="ghost" disabled>碳项目模板</button>
+        <button id="new" disabled>新增线索</button>
+      </div>
+    </header>
+    <main>
+      <noscript>请允许浏览器运行本地脚本。</noscript>
+      <section class="seg">
+        <div class="cap">01　/　候选资产</div>
+        <h1>内部线索与情景测算</h1>
+        <p class="intro">研究台单独保存线索、凭据说明和评分。填写的内容与阶段不会进入读者端，也不计入资产规模。</p>
+      </section>
+      <div class="actions"><a class="textlink" href="#packets">查看待审箱 ↓</a><a class="textlink" href="#events">操作记录 ↓</a></div>
+      <label>切换线索<select id="picker" disabled><option>正在加载…</option></select></label>
+      <p class="note" id="notice" role="status">正在连接本地服务…</p>
+      <form id="lead" autocomplete="off" hidden>
+        <div class="grid">
+          <section>
+            <div class="titleline"><h2>线索档案</h2><span id="version"></span></div>
+            <div class="fields">
+              <label>内部编号<input id="id" required placeholder="IN-001" pattern="IN-[A-Za-z0-9_\-]+" maxlength="70"></label>
+              <label>研究阶段<select id="stage">
+                <option value="Potential">Potential · 研究候选</option>
+                <option value="Exploring">Exploring · 确认探索</option>
+                <option value="Pipeline">Pipeline · 实质筹备</option>
+                <option value="Announced">Announced · 正式公告</option>
+                <option value="Tokenized">Tokenized · 已发行</option>
+                <option value="Markets">Markets · 市场表现</option>
+              </select></label>
+            </div>
+            <label>线索名称<input id="name" required maxlength="180" placeholder="使用不含个人资料的代号"></label>
+            <label>凭据说明<textarea id="evidence" rows="3" maxlength="4000" placeholder="资料类型、日期、可以确认的事实"></textarea></label>
+            <p id="evidenceNote" class="hint"></p>
+            <label>研究备注<textarea id="notes" rows="3" maxlength="4000" placeholder="尚缺哪些材料，下一步由谁跟进"></textarea></label>
+            <p class="hint">不要填写真实姓名、账号、通信地址或合同原件。切换研究阶段只改变当前内部记录。</p>
+            <div class="titleline space"><h2>数量与现金流</h2></div>
+            <p class="hint">未知值留空。口述数量不参与计算。所有金额统一币种，采购与销售使用同一批次。</p>
+            <div class="fields">
+              <label>口述数量（吨）<input type="number" max="1000000000000" min="0" step="any" id="reported_quantity"></label>
+              <label>凭据支持数量（吨）<input type="number" max="1000000000000" min="0" step="any" id="verified_quantity"></label>
+              <label>采购单价（每吨）<input type="number" max="1000000000000" min="0" step="any" id="buy"></label>
+              <label>销售单价（每吨）<input type="number" max="1000000000000" min="0" step="any" id="sell"></label>
+              <label>币种<select id="currency">
+                <option value="">待核</option><option>USD</option><option>SGD</option>
+                <option>HKD</option><option>CNY</option><option>EUR</option>
+              </select></label>
+              <label>单轮费用<input type="number" max="1000000000000" min="0" step="any" id="fees"></label>
+              <label>每年净改善<input type="number" max="1000000000000" step="any" min="-1000000000000" id="annual_net"></label>
+              <label>一次性新增成本<input type="number" max="1000000000000" min="0" step="any" id="fixed_cost"></label>
+            </div>
+          </section>
+          <section>
+            <div class="split">
+              <div class="cap">02　/　研究假设</div>
+              <h2>代币化准备程度</h2>
+              <p class="hint">括号为建议权重。每项填 0 至 100，缺乏依据就留空。总分只是内部筛选参考，不能替代权属及法律审查。</p>
+              <div class="fields space" id="scores"></div>
+              <div class="actions">
+                <button type="submit" id="save" disabled>保存并测算</button>
+                <button type="button" class="ghost" id="undo" disabled>放弃修改</button>
+              </div>
+              <p id="saveStatus" role="status" class="hint"></p>
+            </div>
+            <div class="titleline space"><h2>已保存测算</h2></div>
+            <div class="ev"><strong>单轮差额</strong><div id="margin"></div></div>
+            <div class="ev"><strong>静态回收期</strong><div id="payback"></div></div>
+            <div class="ev"><strong>加权分</strong><div id="score"></div></div>
+            <p class="hint">单轮差额＝凭据支持数量 ×（销售单价 − 采购单价）− 单轮费用。<br>回收期＝一次性新增成本 ÷ 每年净改善。仅比较固定现金流，未考虑折现、税费和违约。</p>
+            <p class="scope">研究数值及假设只保存到本地研究台。不会改变已发布项目的阶段、触发融资或向任何人发送消息。</p>
+          </section>
+        </div>
+      </form>
+      <section id="packets" class="space">
+        <div class="titleline"><h2>1RWA 待审箱</h2><span>本机接口演练</span></div>
+        <p class="hint">核对稿件版本和项目编号后，模拟接收或退回关联。回执仅保存在本机，提交后不可更改，不会改变资产阶段或发布到线上。</p>
+        <p id="receiptStatus" class="hint" role="status"></p>
+        <div id="inbox" class="space"></div>
+      </section>
+      <section id="events" class="space">
+        <div class="titleline"><h2>操作记录</h2><span>只读</span></div>
+        <div id="log"></div>
+      </section>
+    </main>
+    <footer><a class="textlink" href="/editor">返回 CarbDesk 编辑台</a></footer>
+  </div>
+</body>
+</html>
