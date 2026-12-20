@@ -262,33 +262,39 @@
     window.scrollTo(0,0);
     main.focus({preventScroll:true});
   }
-  async function refresh() {
+  async function refresh(background=false) {
     const seq=++loadId;
     const main=$('#page');
-    data=null;
-    $('#asof').textContent='';
-    main.textContent='正在加载本地资料…';
+    if (!background) {
+      data=null;
+      $('#asof').textContent='';
+      main.textContent='正在加载本地资料…';
+    }
     try {
       const response=await fetch('/api/public',{cache:'no-store',credentials:'omit',mode:'same-origin',redirect:'error'});
       if (!response.ok) throw Error();
       const payload=await response.json();
       if(seq!==loadId) return;
       if (!Array.isArray(payload.articles) || !Array.isArray(payload.assets)) throw Error();
-      data={
+      const next={
         as_of: String(payload.as_of || ''),
         articles: payload.articles.filter(a=>a&&validId(a.id)),
         assets: payload.assets.filter(a=>a&&validId(a.id))
       };
+      if(background && JSON.stringify(data)===JSON.stringify(next)) return;
+      data=next;
       $('#asof').textContent = data.as_of ? '资料截至 ' + data.as_of : '';
       render();
     } catch {
       if(seq!==loadId) return;
       data=null;
+      document.title='CarbDesk';
       main.innerHTML=empty('暂时无法读取资料，请确认本地服务已启动。')+'<button id="retry" type="button">重新读取</button>';
       $('#retry').addEventListener('click',refresh);
     }
   }
-  window.addEventListener('hashchange',refresh);
+  if(location.protocol!=='file:') setInterval(()=>{if(data) refresh(true);},5000);
+  window.addEventListener('hashchange',()=>refresh());
   window.addEventListener('pageshow',e=>{if(e.persisted) refresh();});
   refresh();
 })();

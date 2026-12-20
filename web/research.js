@@ -245,6 +245,19 @@
     el('id').focus();
   });
   el('undo').addEventListener('click',()=>{if(canLeave())select(current);});
+  async function recheckEvents() {
+    if (!desk || busy) return;
+    const previous=desk;
+    let events;
+    try { events=(await request('1rwa/events')).events; }
+    catch { events=[]; }
+    if (!busy && previous===desk && JSON.stringify(events)!==JSON.stringify(desk.inbox)) {
+      desk.inbox=events;
+      timeline();
+    }
+  }
+  setInterval(recheckEvents,5000);
+  window.addEventListener('pageshow',e=>{if(e.persisted) recheckEvents();});
   el('reload').addEventListener('click',refresh);
   window.addEventListener('beforeunload',event=>{
     if(dirty) {event.preventDefault();event.returnValue='';}

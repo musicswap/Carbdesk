@@ -11,7 +11,7 @@ from catalog import SOURCES,ASSETS
 ROOT=Path(__file__).resolve().parent
 READER={'/':'reader.html','/reader.js':'reader.js','/theme.css':'theme.css'}
 STAFF={'/':'editor.html','/editor':'editor.html','/editor.js':'editor.js','/research':'research.html','/research.js':'research.js','/theme.css':'theme.css'}
-ROUTES={'/api/1rwa/receipt'} | {'/api/'+s for s in ('drafts','review','generate','preview','revoke','research')}
+ROUTES={'/api/1rwa/receipt'} | {'/api/'+s for s in ('sources','export','drafts','review','generate','preview','revoke','research')}
 TYPES={'.html':'text/html','.js':'text/javascript','.css':'text/css'}
 
 class Handler(BaseHTTPRequestHandler):
@@ -62,10 +62,15 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/public':result=flow.public(c)
             elif path=='/api/workspace':
                 rows=flow.many(c,'SELECT doc FROM revisions r WHERE v=(SELECT MAX(v) FROM revisions WHERE id=r.id) ORDER BY rowid')
-                result=dict(csrf=server.token,articles=rows,sources=SOURCES,assets=ASSETS)
+                sources=[dict(s,rule=flow.policy(c,s['url']),
+                              rights='allowed' if flow.permitted(c,s['url'],'manual') else 'blocked')
+                         for s in SOURCES]
+                result=dict(csrf=server.token,articles=[flow.staff_doc(c,d) for d in rows],sources=sources,assets=ASSETS)
+            elif path=='/api/sources':
+                result=dict(history=flow.many(c,'SELECT doc FROM source_rules ORDER BY rowid DESC'))
             elif path=='/api/history':
                 i=parse_qs(u.query).get('id',[''])[0]
-                result=dict(articles=flow.many(c,'SELECT doc FROM revisions WHERE id=? ORDER BY v DESC',(i,)))
+                result=dict(articles=[flow.staff_doc(c,d) for d in flow.many(c,'SELECT doc FROM revisions WHERE id=? ORDER BY v DESC',(i,))])
             elif path=='/api/1rwa/events':result=bridge.events(c)
             elif path=='/api/desk':
                 result=dict(csrf=server.token,leads=flow.many(c,'SELECT doc FROM leads l WHERE v=(SELECT MAX(v) FROM leads WHERE id=l.id) ORDER BY rowid DESC'),

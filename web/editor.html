@@ -27,6 +27,21 @@
         <h1>编辑与复核</h1>
         <p class="intro">保存后在本机复核来源，生成多渠道草稿。不会发帖、发送邮件、改变项目阶段或计入资产规模。</p>
       </section>
+      <details id="permissions">
+        <summary>来源授权管理 · 仅本机</summary>
+        <label>登记来源<select id="ruleSource"></select></label>
+        <p id="ruleInfo" class="hint"></p>
+        <div id="uses" class="actions"></div>
+        <p class="hint">外部用途仅登记，不启用外部服务。撤权、到期或取消人工摘录后，恢复授权仍须另存新版并复核。</p>
+        <label>到期时间（UTC，留空为不限期）<input type="datetime-local" step="1" id="expires"></label>
+        <label>变更原因<input id="reason" maxlength="240"></label>
+        <div class="actions">
+          <button id="applyRule" disabled>保存来源授权</button>
+          <button class="ghost" id="withdrawRule" disabled>撤销整个来源</button>
+          <button class="ghost" id="ruleHistory">查看授权记录</button>
+        </div>
+        <div class="snapshot" id="ruleLog"></div>
+      </details>
       <label>切换稿件<select id="picker" disabled><option>正在读取工作区…</option></select></label>
       <details>
         <summary>导入 JSON 原稿</summary>

@@ -19,7 +19,7 @@ def eligible(c, event_id=None):
     for raw, source_doc, status, note, at in c.execute(sql + ' ORDER BY i.rowid DESC', params):
         doc, event = json.loads(source_doc), json.loads(raw)
         try:
-            flow.check(doc)
+            flow.check(c, doc, 'bridge')
         except flow.Rejected:
             continue
         if not doc['reviewed'] or not doc['asset_id'] or flow.generate(doc)['rwa'] != event:

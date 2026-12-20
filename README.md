@@ -34,7 +34,16 @@ python3 export_reader.py reader-demo.html
 node web/check.cjs
 ```
 
-Node 仅用于上一版草稿函数的兼容性测试。当前服务以 workflow.py 和 SQLite 为准。运行测试使用临时数据库。export_reader.py 只从全新示例生成独立的只读页面，不读取实际工作库。修改视觉优先编辑 web/theme.css。
+Node 仅用于上一版草稿函数的兼容性测试。当前服务以 workflow.py 和 SQLite 为准。运行测试使用临时数据库。export_reader.py 只输出内置示例。存在默认工作库时，以只读方式检查该库的预览版本与来源许可，排除不再可用的示例。服务使用自定义数据库时，导出须指定同一路径，例如 `python3 export_reader.py reader-demo.html --db state/demo.db`。未指定且默认库不存在时，仅生成初始示例。修改视觉优先编辑 web/theme.css。
+
+## 本机来源授权
+
+编辑台展开「来源授权管理」，选择已登记来源，勾选用途，填写 UTC 到期时间和变更原因后保存。时间留空表示不限期。可用「内部虚构光伏算例」和 CD-SOLAR 演练，勿填入客户信息。点「查看授权记录」核对历次变更。撤销整个来源影响所有引用版本，包括以该来源作补充证据的样稿。
+
+- 首次启动自动为白名单中的已许可来源登记四种本机用途。人工摘录（manual）用于复核和制作内部待审稿。读者预览另需 preview，下载另需 export，关联稿的草稿包含事件，生成、下载和事件接口另需 bridge。离线读者示例同时要求 manual、preview、export。
+- 机器采集、商业展示、AI、原始转售、接口分发和营销默认关闭。登记这些用途不会触发外部操作。未知用途和白名单外来源不放行。
+- 编辑端 GET /api/sources 返回授权历史。POST /api/sources 携带同源 Origin 和编辑令牌，提交 url、当前 version、status（allowed 或 revoked）、uses（撤销时为空数组）、expires（UTC 秒级如 2030-01-01T00:00:00Z 或 null）与 reason。重复请求不新增记录，过时的冲突请求返回 409。POST /api/export 接收稿件 id、version，只返回仍有效的最新草稿包。
+- 到期时刻起服务端拒绝使用。撤销、到期后续期或移除人工摘录会停用受影响的旧版本，须另存新版并复核。单独关闭展示、导出或本机关联只限制相应用途。原始记录和回执留库审计。已打开的页面每 5 秒重新检查，后台标签页可能延后。已下载的文件和离线副本需另行处理。
 
 ## 资料
 

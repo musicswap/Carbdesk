@@ -13,7 +13,7 @@ EVENTS = '/api/1rwa/events'
 RECEIPT = '/api/1rwa/receipt'
 
 
-class BridgeHTTP(unittest.TestCase):
+class LoopbackMixin:
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -45,6 +45,8 @@ class BridgeHTTP(unittest.TestCase):
         finally:
             conn.close()
 
+
+class BridgeHTTP(LoopbackMixin, unittest.TestCase):
     def queue(self, name='CD-BRIDGE', version=0):
         article = dict(ARTICLES[0], id=name, version=version, rights='allowed')
         doc = self.call('/api/drafts', article)['article']

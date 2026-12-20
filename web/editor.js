@@ -79,8 +79,8 @@ function sync() {
   el('consent').disabled = !canReview;
   el('review').disabled = !canReview || !el('consent').checked;
   el('generate').disabled = !isReady;
-  el('download').disabled = !isReady || !draft;
-  el('preview').disabled = !isReady || !draft;
+  el('download').disabled = !isReady || !draft || !s?.rule?.uses.includes('export');
+  el('preview').disabled = !isReady || !draft || !s?.rule?.uses.includes('preview');
   el('revoke').disabled = busy || !existing || locked || dirty;
   el('confirm').disabled = el('revoke').disabled;
   el('history').disabled = busy || !existing || dirty;
@@ -140,18 +140,23 @@ function showArticle(article) {
 }
 
 function init(id) {
-  return run(async()=>{
-    const data = await request('workspace');
-    if (!data.csrf || !['articles','assets','sources'].every(k => Array.isArray(data[k]))) {
-      throw new Error('未能取得完整工作区，请检查本地服务。');
-    }
-    workspace = data;
-    setOptions('asset',[['','不关联项目'],...data.assets.map(x=>[x.id,x.id+' · '+x.name])]);
-    setOptions('sourceList',[['','选择已登记来源或手动填写'],...data.sources.map(s=>[s.url,s.label+' · '+(labels[s.rights]||'待核查')])]);
-    const match = data.articles.find(a=>a.id===id);
-    showArticle(match || data.articles[0]);
-    if (id && !match) notice('工作区中没有指定稿件，已回到稿件列表。',true);
-  });
+  return run(()=>loadWorkspace(id));
+}
+async function loadWorkspace(id) {
+  const data = await request('workspace');
+  if (!data.csrf || !['articles','assets','sources'].every(k => Array.isArray(data[k]))) {
+    throw new Error('未能取得完整工作区，请检查本地服务。');
+  }
+  workspace = data;
+  const previous=el('ruleSource').value;
+  setOptions('ruleSource',data.sources.map(s=>[s.url,s.label]));
+  if (previous) el('ruleSource').value=previous;
+  displayRule();
+  setOptions('asset',[['','不关联项目'],...data.assets.map(x=>[x.id,x.id+' · '+x.name])]);
+  setOptions('sourceList',[['','选择已登记来源或手动填写'],...data.sources.map(s=>[s.url,s.label+' · '+(labels[s.rights]||'待核查')])]);
+  const match = data.articles.find(a=>a.id===id);
+  showArticle(match || data.articles[0]);
+  if (id && !match) notice('工作区中没有指定稿件，已回到稿件列表。',true);
 }
 
 function update(article,msg) {
@@ -283,12 +288,17 @@ el('tabs').onclick = event=>{
 };
 el('download').onclick = () => {
   if (dirty || !draft || busy || blocked()) return;
-  const blob = new Blob([JSON.stringify(draft,null,2)],{type:'application/json'});
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'CarbDesk_'+current.id+'_v'+current.version+'.json';
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+  run(async()=>{
+    const {packet}=await request('export',key());
+    draft=packet;
+    paintOutput();
+    const blob = new Blob([JSON.stringify(packet,null,2)],{type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'CarbDesk_'+current.id+'_v'+current.version+'.json';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+  });
 };
 
 el('history').onclick = () => {
@@ -311,4 +321,65 @@ el('history').onclick = () => {
     if (!articles.length) setText('revisions','暂无记录。');
   }).catch(error=>{if (before===current && !dirty) notice(error.message,true);}).finally(sync);
 };
+const purposes = {manual:'人工摘录',preview:'本机展示',export:'草稿导出',bridge:'本机 1RWA',
+  collection:'机器采集',commercial:'商业展示',ai:'AI',resale:'原始转售',distribution:'接口分发',marketing:'营销'};
+const ruleSource = () => workspace?.sources.find(s=>s.url===el('ruleSource').value);
+function displayRule() {
+  const source = ruleSource(), rule = source?.rule;
+  el('applyRule').disabled = el('withdrawRule').disabled = !rule || rule.status==='review';
+  setText('ruleLog','');
+  if (!rule) return;
+  setText('ruleInfo','v'+rule.version+' · '+(labels[source.rights] || '停用')+' · '+source.note);
+  el('expires').value = rule.expires?.slice(0,19) || '';
+  el('reason').value = '';
+  el('uses').replaceChildren(...Object.entries(purposes).map(([key,title])=>{
+    const label=document.createElement('label'), box=document.createElement('input');
+    box.type='checkbox'; box.value=key; box.checked=rule.uses.includes(key);
+    label.append(box,title);
+    return label;
+  }));
+}
+el('ruleSource').onchange=displayRule;
+el('ruleHistory').onclick=async()=>{
+  try {
+    const {history}=await request('sources');
+    setText('ruleLog',history.filter(x=>x.url===el('ruleSource').value).map(x=>
+      [x.at,'v'+x.version,labels[x.status],x.uses.map(k=>purposes[k]).join('、'),x.expires,x.reason].filter(Boolean).join(' · ')).join('\n'));
+  } catch(e) {notice(e.message,true);}
+};
+async function saveRule(revoke) {
+  if (busy || dirty) return notice('请先保存稿件修改。',true);
+  const {url,version}=ruleSource().rule;
+  const uses=[...el('uses').querySelectorAll(':checked')].map(x=>x.value);
+  const time=el('expires').value;
+  if (!el('expires').validity.valid) return el('expires').reportValidity();
+  if (!window.confirm('确认变更此来源的所有关联稿件权限？')) return;
+  await run(async()=>{
+    await request('sources',{url,version,status:revoke?'revoked':'allowed',uses:revoke?[]:uses,
+      expires:time ? time+(time.length===16?':00':'')+'Z' : null,reason:el('reason').value});
+    await loadWorkspace(current.id);
+    notice('来源授权已更新。');
+  });
+}
+el('applyRule').onclick=()=>saveRule(false);
+el('withdrawRule').onclick=()=>saveRule(true);
+
+// Discard stale previews across tabs. The server checks every download separately.
+async function revalidate() {
+  if (!workspace || busy || !current) return;
+  const before=workspace;
+  try {
+    const fresh=await request('workspace');
+    if (before!==workspace || busy) return;
+    const changed=JSON.stringify(fresh.sources)!==JSON.stringify(workspace.sources);
+    const latest=fresh.articles.find(a=>a.id===current.id);
+    if (changed || (latest && (latest.version!==current.version || latest.status==='revoked' && current.status!=='revoked'))) {
+      invalidate();
+      if (!dirty) await init(current.id);
+      notice('授权或稿件版本已变化，请重新核对。',true);
+    }
+  } catch { if (!busy) invalidate(); }
+}
+setInterval(revalidate,5000);
+window.addEventListener('pageshow',e=>{if(e.persisted) revalidate();});
 init(new URLSearchParams(location.search).get('id'));

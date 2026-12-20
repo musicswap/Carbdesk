@@ -21,6 +21,85 @@ def first_value(conn,sql,params=()):
     return json.loads(row[0]) if row else None
 def many(conn,sql,params=()):return [json.loads(r[0]) for r in conn.execute(sql,params)]
 def audit(c,action,ref,v):c.execute("INSERT INTO log(ts,action,ref,v) VALUES(?,?,?,?)",(now(),action,ref,v))
+# Local demonstration grants never enable external delivery.
+LOCAL = ('manual', 'preview', 'export', 'bridge')
+PURPOSES = LOCAL + ('collection', 'commercial', 'ai', 'resale', 'distribution', 'marketing')
+
+def policy(c, url):
+    return first_value(c, 'SELECT doc FROM source_rules WHERE url=? ORDER BY v DESC LIMIT 1', (url,))
+
+def permitted(c, url, purpose):
+    if purpose not in PURPOSES or src(url).get('rights') != 'allowed':
+        return False
+    rule = policy(c, url)
+    return bool(rule and rule['status'] == 'allowed' and purpose in rule['uses']
+                and (rule['expires'] is None or now() < rule['expires']))
+
+def dependencies(d):
+    return (d['source'], HK1) if d['id'] == 'CD-HK24' else (d['source'],)
+
+def retired(c, d):
+    return c.execute('SELECT 1 FROM retired WHERE id=? AND v=?',
+                     (d['id'], d['version'])).fetchone() is not None
+
+def usable(c, d, *purposes):
+    return bool(purposes) and not retired(c, d) and all(
+        permitted(c, url, use) for url in dependencies(d) for use in set(purposes))
+
+def write_rule(c, rule):
+    c.execute('INSERT INTO source_rules VALUES(?,?,?)',
+              (rule['url'], rule['version'], encode(rule)))
+    audit(c, 'source_' + rule['status'], rule['url'], rule['version'])
+
+def change_source(c, b):
+    need(set(b) == {'url','version','status','uses','expires','reason'}, '请提交完整授权记录。')
+    url = field(b, 'url', 900)
+    need(src(url).get('rights') == 'allowed', '来源未列入白名单。', 403)
+    version = valid_version(b)
+    uses = b['uses']
+    need(type(uses) is list and all(x in PURPOSES for x in uses)
+         and len(set(uses)) == len(uses), '用途未知或重复。')
+    status = b['status']
+    need((status == 'allowed' and uses) or (status == 'revoked' and not uses), '请核对状态及用途。')
+    expires = b['expires']
+    if expires is not None:
+        need(type(expires) is str and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ', expires),
+             '到期时间须为 UTC，精确到秒。')
+        try:
+            expires = dt.datetime.fromisoformat(expires[:-1] + '+00:00').isoformat()
+        except ValueError:
+            raise Rejected('到期时间无效。')
+    change = dict(url=url, status=status, uses=sorted(uses), expires=expires,
+                  reason=field(b, 'reason', 240))
+    old = policy(c, url)
+    need(old, '缺少来源记录。', 403)
+    if old['version'] in (version, version+1) and all(old[k] == v for k,v in change.items()):
+        return dict(rule=old, duplicate=True)
+    need(version == old['version'], '授权版本冲突，请刷新。', 409)
+    rule = dict(change, version=version+1, at=now())
+    # Retire exact revisions, including a preview older than the current draft.
+    if (status == 'revoked' or 'manual' not in uses or not permitted(c, url, 'manual')
+            or (expires and expires <= now())):
+        for d in many(c, 'SELECT doc FROM revisions'):
+            if url not in dependencies(d):
+                continue
+            key = (d['id'], d['version'])
+            if c.execute('INSERT OR IGNORE INTO retired VALUES(?,?)', key).rowcount:
+                audit(c, 'source_retired', *key)
+            c.execute('DELETE FROM visible WHERE id=? AND v=?', key)
+            c.execute('UPDATE packets SET active=0 WHERE id=? AND v=?', key)
+            c.execute('UPDATE inbox SET active=0 WHERE id=? AND v=?', key)
+    write_rule(c, rule)
+    return dict(rule=rule, duplicate=False)
+
+def staff_doc(c, d):
+    if d['status'] == 'revoked' or retired(c, d) or any(
+            src(url).get('rights') == 'allowed' and not permitted(c, url, 'manual')
+            for url in dependencies(d)):
+        return dict(id=d['id'], version=d['version'], title='来源或稿件已停用',
+                    source=d['source'], status=d['status'], rights='review', reviewed=False)
+    return d
+
 def init(path):
     with contextlib.closing(sqlite3.connect(path,timeout=10)) as c, c:
         c.executescript("""
@@ -32,9 +111,16 @@ def init(path):
         CREATE TABLE IF NOT EXISTS receipts(event TEXT PRIMARY KEY, status TEXT NOT NULL
             CHECK(status IN ('accepted','rejected')), note TEXT NOT NULL, at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS leads(id TEXT,v INTEGER,doc TEXT,PRIMARY KEY(id,v));
+        CREATE TABLE IF NOT EXISTS source_rules(url TEXT,v INTEGER,doc TEXT,PRIMARY KEY(url,v));
+        CREATE TABLE IF NOT EXISTS retired(id TEXT,v INTEGER,PRIMARY KEY(id,v));
         CREATE TABLE IF NOT EXISTS setup(k TEXT PRIMARY KEY);
         """)
         c.execute("BEGIN IMMEDIATE")
+        if c.execute("INSERT OR IGNORE INTO setup VALUES('rules_v1')").rowcount:
+            for source in SOURCES:
+                write_rule(c, dict(url=source['url'], version=1, status=source['rights'],
+                    uses=sorted(LOCAL) if source['rights']=='allowed' else [],
+                    expires=None, at=now(), reason='初始本机演练范围'))
         if c.execute("INSERT OR IGNORE INTO setup VALUES('seed_v1')").rowcount:
             for row in ARTICLES:
                 item={**row,'source_date':src(row['source'])['date'],'version':1,'status':'preview','rights':'allowed','reviewed':True}
@@ -45,7 +131,8 @@ def init(path):
 def src(url):return next((s for s in SOURCES if s['url']==url),{})
 def byid(i):return next((a for a in ASSETS if a['id']==i),{})
 def latest(c,i):return first_value(c,"SELECT doc FROM revisions WHERE id=? ORDER BY v DESC LIMIT 1",(i,))
-def check(d):
+def check(c, d, purpose='manual'):
+    need(usable(c, d, 'manual', purpose), '来源授权已失效或用途未获许可。', 403)
     s=src(d['source'])
     need(s.get('rights')=='allowed' and d['rights']=='allowed','来源或稿件未获本地演练许可，无法继续。',403)
     need(d['status']!='revoked','已撤回，停止使用。',403)
@@ -66,13 +153,13 @@ def public(c):
     docs=many(c,'SELECT r.doc FROM visible x JOIN revisions r ON x.id=r.id AND x.v=r.v ORDER BY r.rowid')
     allowed=[]
     for item in docs:
-        try:check(item)
+        try:check(c,item,'preview')
         except Rejected:continue
         if item['reviewed'] and item['status']=='preview':
             if item['source']==SG and LICENCE not in item['body']:
                 item['body']+='\n\nSingapore Department of Statistics · Greenhouse Gas Emissions By Sector, Annual · data.gov.sg · Singapore Open Data Licence v1.0 · '+LICENCE
             allowed.append({k:item[k] for k in ['id','title','body','summary','category','source','asset_id','stage','version','source_date']})
-    return dict(as_of=AS_OF,articles=allowed,assets=[dict(a,evidence=[e for e in a['evidence'] if src(e['url']).get('rights')=='allowed']) for a in ASSETS if any(d['asset_id']==a['id'] for d in allowed)])
+    return dict(as_of=AS_OF,articles=allowed,assets=[dict(a,evidence=[e for e in a['evidence'] if permitted(c,e['url'],'preview') and permitted(c,e['url'],'manual')]) for a in ASSETS if any(d['asset_id']==a['id'] for d in allowed)])
 def generate(d):
     v=d['version'];a=d['asset_id'];i=d['id'];key=f"{i}:{a or 'editorial'}:v{v}"
     source=d['source']
@@ -97,6 +184,7 @@ def disable(c,i,remove=False):
     if remove:c.execute("DELETE FROM visible WHERE id=?",(i,))
 def mutate(c,action,b):
     need(type(b) is dict,'缺少 JSON 对象')
+    if action=='sources':return change_source(c,b)
     if action=='research':
         from research import save
         return save(c,b)
@@ -114,7 +202,7 @@ def mutate(c,action,b):
         url=field(b,'source',900)
         need(url.startswith('https://') and not any(x.isspace() for x in url),'需填写 HTTPS 来源。')
         rights=field(b,'rights',20);need(rights in ('allowed','private','review'),'使用范围无效')
-        if rights=='allowed' and src(url).get('rights')!='allowed':rights='review'
+        if rights=='allowed' and not permitted(c,url,'manual'):rights='review'
         date=src(url).get('date','待核')
         if url==SG:
             date=field(b,'source_date',10,False) or (d.get('source_date') if d and d['source']==url else None) or src(SG)['date']
@@ -125,12 +213,19 @@ def mutate(c,action,b):
         disable(c,i,rights!='allowed')
         c.execute('INSERT INTO revisions VALUES(?,?,?)',(i,v,encode(d)))
         audit(c,'draft',i,v)
-        return {'article':d}
+        return {'article':staff_doc(c,d)}
     need(d is not None,'未找到稿件。',404)
     if action=='revoke':
         disable(c,i,True);d.update(status='revoked',reviewed=False)
     else:
-        check(d)
+        check(c, d, action if action in ('preview','export') else 'manual')
+        if action in ('generate', 'export') and d['asset_id']:
+            check(c, d, 'bridge')
+        if action=='export':
+            packet=first_value(c,'SELECT doc FROM packets WHERE id=? AND v=? AND active=1',(i,old))
+            need(d['reviewed'] and packet and packet==generate(d),'草稿已失效。',409)
+            audit(c,action,i,old)
+            return {'packet':packet}
         if action=='review':
             d['reviewed']=True
             if d['status']=='draft':d['status']='reviewed'
